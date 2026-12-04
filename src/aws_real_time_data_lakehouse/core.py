@@ -1,28 +1,51 @@
+"""Event validation and deterministic daily aggregation for the lakehouse demo."""
 from __future__ import annotations
+
 from datetime import datetime, timezone
 from typing import Any
 
-def validate_records(records: list[dict[str,Any]]) -> list[str]:
-    if not isinstance(records,list): return ["records must be a list"]
-    errors=[]
-    for i,r in enumerate(records):
-        if not isinstance(r,dict): errors.append(f"record[{i}] must be an object"); continue
-        if not r.get("event_id"): errors.append(f"record[{i}].event_id is required")
-        if not r.get("event_time"): errors.append(f"record[{i}].event_time is required")
+
+def validate_records(records: Any) -> list[str]:
+    if not isinstance(records, list):
+        return ["records must be a list"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for index, row in enumerate(records):
+        if not isinstance(row, dict):
+            errors.append(f"record[{index}] must be an object")
+            continue
+        event_id = row.get("event_id")
+        if not isinstance(event_id, str) or not event_id.strip():
+            errors.append(f"record[{index}].event_id must be non-empty text")
+        elif event_id in seen:
+            errors.append(f"record[{index}].event_id is duplicated")
+        else:
+            seen.add(event_id)
+        event_time = row.get("event_time")
+        if not isinstance(event_time, str) or not event_time.strip():
+            errors.append(f"record[{index}].event_time must be non-empty ISO-8601 text")
+        else:
+            try:
+                datetime.fromisoformat(event_time.replace("Z", "+00:00"))
+            except ValueError:
+                errors.append(f"record[{index}].event_time must be valid ISO-8601")
     return errors
 
-def analyze(records: list[dict[str,Any]]) -> dict[str,Any]:
-    seen=set(); accepted=[]; duplicates=[]; invalid=[]
-    for row in records:
-        eid=row.get("event_id") if isinstance(row,dict) else None
-        if not eid or not row.get("event_time"):
-            invalid.append(eid); continue
-        if eid in seen: duplicates.append(eid); continue
-        seen.add(eid); accepted.append(row)
-    by_day={}
-    for row in accepted:
-        ts=datetime.fromisoformat(str(row["event_time"]).replace("Z","+00:00"))
-        day=ts.astimezone(timezone.utc).date().isoformat()
-        by_day[day]=by_day.get(day,0)+1
-    return {"accepted":accepted,"duplicate_event_ids":duplicates,"invalid_event_ids":invalid,"counts_by_utc_day":dict(sorted(by_day.items()))}
 
+def analyze(records: list[dict[str, Any]]) -> dict[str, Any]:
+    errors = validate_records(records)
+    if errors:
+        raise ValueError("; ".join(errors))
+
+    accepted = list(records)
+    by_day: dict[str, int] = {}
+    for row in accepted:
+        timestamp = datetime.fromisoformat(row["event_time"].replace("Z", "+00:00"))
+        day = timestamp.astimezone(timezone.utc).date().isoformat()
+        by_day[day] = by_day.get(day, 0) + 1
+
+    return {
+        "accepted": accepted,
+        "accepted_count": len(accepted),
+        "counts_by_utc_day": dict(sorted(by_day.items())),
+    }
