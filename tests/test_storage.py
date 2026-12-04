@@ -16,3 +16,13 @@ def test_s3_writer_validates_and_writes_date_partitions():
     assert len(client.objects) == 2
     assert all("event_date=" in item["Key"] for item in client.objects)
     assert all(item["ContentType"] == "application/x-ndjson" for item in client.objects)
+
+
+def test_naive_event_timestamps_are_treated_as_utc():
+    client = FakeS3()
+    result = write_events_to_s3(
+        [{"event_id": "naive", "event_time": "2026-12-01T23:30:00"}],
+        "portfolio-bucket",
+        client=client,
+    )
+    assert "event_date=2026-12-01" in result["objects_written"][0]["key"]
