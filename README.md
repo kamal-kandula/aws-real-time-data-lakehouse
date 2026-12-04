@@ -1,49 +1,57 @@
-# Real-Time AWS Data Lakehouse & Analytics Platform
+# AWS Real-Time Data Lakehouse
 
-> Independent portfolio project · Data Engineering / AWS
+A local event validation/UTC partitioning core with an optional, working Amazon S3 landing-zone writer.
 
-An event-ingestion reference for a lakehouse landing zone, with event validation, duplicate handling, and UTC-day summaries.
+## Implemented
 
-## What is implemented
+- Validate event IDs and ISO-8601 event timestamps.
+- Produce UTC-day summaries in the Python core.
+- Serialize events as deterministic JSON Lines.
+- Write content-hash-named objects to S3 under event_date=YYYY-MM-DD partitions.
+- Unit-test the S3 adapter using a mocked boto3-compatible client.
+- Expose the local analysis core through FastAPI.
 
-`src/aws_real_time_data_lakehouse/core.py` contains the domain logic. The public functions are `validate_records` and `analyze`; their inputs are ordinary Python records so the logic can be tested without cloud credentials.
+This repository does not claim that Glue, EMR, Kafka, Redshift, or Airflow jobs have been deployed. The S3 adapter is implemented; an AWS account and credentials are required to execute a real upload.
 
-The local implementation is deterministic and cloud-independent. S3, Glue, Spark, Kafka, and Redshift deployment wiring must be configured in an AWS account.
-
-## Technology
-
-Kafka Spark S3 Glue EMR Airflow dbt Redshift QuickSight
-
-## Run locally
-
-Python 3.10 or newer is required. From this directory:
+## Setup
 
 ```bash
 python -m venv .venv
-# macOS / Linux
 source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-python -m pytest -q
+python -m pip install -e ".[dev,aws]"
+pytest -q
 ```
 
-If you want to run the HTTP service, start it with the module shown in `pyproject.toml` and the package API file. The interactive API schema is available at `/docs` when the service is running.
+Configure AWS credentials using the standard boto3 credential chain (for example, an IAM role or aws configure).
 
-## Repository layout
+## Upload validated events
 
-- `src/` — application and domain code
-- `tests/` — deterministic tests using local inputs
-- `data/` or `examples/` — small example inputs where included
-- `docs/` — design, operations, and security notes
-- `.github/workflows/` — automated checks
+```python
+from aws_real_time_data_lakehouse.storage import write_events_to_s3
 
-## Design notes
+result = write_events_to_s3(
+    records=[
+        {"event_id": "e-1", "event_time": "2026-12-01T10:00:00Z", "event_type": "order"}
+    ],
+    bucket="YOUR_BUCKET",
+    prefix="raw/events",
+)
+print(result)
+```
 
-The domain logic is kept separate from cloud services and external providers. That makes the rules testable locally and leaves credentials, deployment topology, and managed-service choices in the infrastructure layer. Example records are synthetic. No production deployment, customer data, benchmark result, or cloud execution is claimed here.
+The writer emits JSONL objects with SHA-256-derived names and returns object keys, record counts, and hashes. Repeating identical input writes to the same object key.
 
-## Next engineering steps
+## Run the API
 
-The next step is to connect the relevant managed service, add an integration test against that service, and record the runtime configuration used. Those steps should be completed before describing the project as deployed.
+```bash
+uvicorn aws_real_time_data_lakehouse.api:app --reload
+```
+
+Open http://127.0.0.1:8000/docs.
+
+## Scope
+
+The object writer is a landing-zone adapter, not a complete streaming lakehouse. IAM least privilege, encryption, lifecycle policy, catalog registration, schema evolution, orchestration, and downstream query engines must be configured for a real deployment.
 
 ## License
 
