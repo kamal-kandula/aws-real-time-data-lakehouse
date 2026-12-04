@@ -11,7 +11,7 @@ def write_events_to_s3(records: list[dict[str, Any]], bucket: str, prefix: str =
     errors = validate_records(records)
     if errors:
         raise ValueError("; ".join(errors))
-    if not bucket.strip():
+    if not isinstance(bucket, str) or not bucket.strip():
         raise ValueError("bucket is required")
     if client is None:
         try:
@@ -22,6 +22,8 @@ def write_events_to_s3(records: list[dict[str, Any]], bucket: str, prefix: str =
     partitions: dict[str, list[dict[str, Any]]] = {}
     for row in records:
         timestamp = datetime.fromisoformat(row["event_time"].replace("Z", "+00:00"))
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
         day = timestamp.astimezone(timezone.utc).date().isoformat()
         partitions.setdefault(day, []).append(row)
     written = []
